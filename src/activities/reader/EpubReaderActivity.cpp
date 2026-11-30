@@ -2372,22 +2372,27 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
       msbPlaneBuf = internalMsb.get();
     }
 
-    // EEGO A4 text pages: the ~0.5 s the Gray3 waveform spends driving the panel
+    // Text pages on boards whose driver keeps its own copy of the page: the time the
+    // waveform spends driving the panel (~0.5 s on the EEGO A4, ~0.36 s on an X4 Pro)
     // is used to render the neighbouring page into the PSRAM planes, which keep
     // their contents until the next render.
-    const bool prerenderNext = BoardConfig::isEegoA4() && msbPlaneBuf && !internalLsb && needsTextGrayscale &&
-                               !pageHasImages && section && !page->hasImages() &&
-                               planeBytes == renderer.getBufferSize() && ensurePrerenderBuffer(planeBytes);
+    const bool prerenderBoard =
+        BoardConfig::isEegoA4() || BoardConfig::isX4Pro() || BoardConfig::isX4Classic() || BoardConfig::isPicco();
+    const bool prerenderNext = prerenderBoard && msbPlaneBuf && !internalLsb && needsTextGrayscale && !pageHasImages &&
+                               section && !page->hasImages() && planeBytes == renderer.getBufferSize() &&
+                               ensurePrerenderBuffer(planeBytes);
     // The planes still hold this page from the previous turn's prerender.
     const bool planesHoldPage = prerenderHit && prerenderNext;
 
     if (planesHoldPage) {
-      // The status bar is always drawn fresh.
-      for (const bool lsbPlane : {true, false}) {
-        renderer.setRenderMode(lsbPlane ? GfxRenderer::GRAYSCALE_LSB : GfxRenderer::GRAYSCALE_MSB);
-        renderer.beginStripTarget(lsbPlane ? lsbPlaneBuf : msbPlaneBuf, 0, gh);
-        renderStatusBar();
-        renderer.endStripTarget();
+      // The status bar is always drawn fresh. Only the A4's planes include it.
+      if (BoardConfig::isEegoA4()) {
+        for (const bool lsbPlane : {true, false}) {
+          renderer.setRenderMode(lsbPlane ? GfxRenderer::GRAYSCALE_LSB : GfxRenderer::GRAYSCALE_MSB);
+          renderer.beginStripTarget(lsbPlane ? lsbPlaneBuf : msbPlaneBuf, 0, gh);
+          renderStatusBar();
+          renderer.endStripTarget();
+        }
       }
     } else if (lsbPlaneBuf) {
 #ifdef BOARD_HAS_PSRAM
@@ -2594,7 +2599,10 @@ void EpubReaderActivity::prerenderAdjacentPage(const int fontId, const int margi
     renderer.setRenderMode(mode);
     renderer.beginStripTarget(buf, 0, gh);
     renderer.clearScreen(background);
-    drawClippingHighlights(*p, fontId, marginTop, marginLeft, target);
+    // Gray planes carry the highlights only on the A4 (see renderGrayscalePass).
+    if (mode == GfxRenderer::BW || BoardConfig::isEegoA4()) {
+      drawClippingHighlights(*p, fontId, marginTop, marginLeft, target);
+    }
     p->render(renderer, fontId, marginLeft, marginTop);
     renderer.endStripTarget();
   };
